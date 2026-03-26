@@ -1,0 +1,1354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RootWalker — Mission Control</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { theme: { extend: { fontFamily: { mono: ['JetBrains Mono','monospace'], sans: ['Inter','sans-serif'] } } } };
+  </script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body, #root { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+    body { background: #0a0a0a; color: #e5e5e5; font-family: 'Inter', sans-serif; font-size: 13px; }
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: #111; }
+    ::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 2px; }
+
+    .btn { display:inline-flex; align-items:center; gap:5px; padding:5px 12px; border:1px solid #2a2a2a; background:#161616; color:#e5e5e5; font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:600; letter-spacing:0.05em; text-transform:uppercase; cursor:pointer; transition:border-color 0.15s,color 0.15s; }
+    .btn:hover { border-color:#00d4aa; color:#00d4aa; }
+    .btn-primary { border-color:#00d4aa; color:#00d4aa; }
+    .btn-primary:hover { background:rgba(0,212,170,0.07); }
+    .btn:disabled { opacity:0.35; cursor:not-allowed; }
+
+    .input { background:#0d0d0d; border:1px solid #2a2a2a; color:#e5e5e5; font-family:'JetBrains Mono',monospace; font-size:12px; padding:6px 10px; outline:none; width:100%; transition:border-color 0.15s; }
+    .input:focus { border-color:#00d4aa; }
+    .input::placeholder { color:#444; }
+    .select { background:#0d0d0d; border:1px solid #2a2a2a; color:#e5e5e5; font-family:'JetBrains Mono',monospace; font-size:12px; padding:6px 10px; outline:none; width:100%; cursor:pointer; appearance:none; }
+    .select:focus { border-color:#00d4aa; }
+    .label { font-family:'JetBrains Mono',monospace; font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:#444; margin-bottom:4px; }
+
+    .node-text { font-family:'JetBrains Mono',monospace; font-size:10px; fill:#bbb; pointer-events:none; text-anchor:middle; }
+    .node-ring { fill:none; stroke:#00d4aa; stroke-width:2; opacity:0; pointer-events:none; }
+
+    .tooltip { position:absolute; background:#111; border:1px solid #222; padding:10px 14px; font-family:'JetBrains Mono',monospace; font-size:11px; color:#e5e5e5; pointer-events:none; z-index:100; min-width:190px; line-height:1.6; }
+    .tooltip-title { color:#00d4aa; font-weight:700; margin-bottom:6px; font-size:12px; }
+    .tooltip-row { display:flex; justify-content:space-between; gap:16px; color:#555; margin-top:2px; }
+    .tooltip-val { color:#e5e5e5; }
+    .tooltip-sep { border-top:1px solid #1e1e1e; margin:5px 0; }
+    .edge-tip { position:absolute; background:#111; border:1px solid #222; padding:6px 10px; font-family:'JetBrains Mono',monospace; font-size:10px; pointer-events:none; z-index:100; max-width:240px; line-height:1.6; }
+
+    .toast-container { position:fixed; bottom:20px; right:20px; z-index:9999; display:flex; flex-direction:column; gap:8px; }
+    .toast { background:#161616; border:1px solid #2a2a2a; padding:10px 16px; font-family:'JetBrains Mono',monospace; font-size:11px; color:#e5e5e5; min-width:260px; animation:slideIn 0.2s ease; }
+    .toast.success { border-left:3px solid #22c55e; }
+    .toast.error   { border-left:3px solid #ff4444; }
+    .toast.info    { border-left:3px solid #00d4aa; }
+    @keyframes slideIn { from{transform:translateX(20px);opacity:0} to{transform:none;opacity:1} }
+
+    .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:500; display:flex; align-items:center; justify-content:center; }
+    .modal { background:#111; border:1px solid #2a2a2a; padding:24px; min-width:360px; }
+    .modal-title { font-family:'JetBrains Mono',monospace; font-size:13px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:#00d4aa; margin-bottom:20px; border-bottom:1px solid #1e1e1e; padding-bottom:12px; }
+
+    .chain-item { padding:10px 12px; background:#141414; border:1px solid #1e1e1e; margin-bottom:5px; }
+    .chain-item.root-cause { border-color:#ff4444; }
+
+    .metric-bar-bg  { background:#1e1e1e; height:3px; width:100%; }
+    .metric-bar-fill { height:3px; transition:width 0.3s; }
+
+    .log-line { font-family:'JetBrains Mono',monospace; font-size:11px; padding:2px 0; border-bottom:1px solid #141414; white-space:pre-wrap; word-break:break-all; }
+    .log-ERROR { color:#ff4444; } .log-WARN { color:#ffaa00; } .log-INFO { color:#666; } .log-DEBUG { color:#3a3a3a; }
+
+    .spinner { width:14px; height:14px; border:2px solid #2a2a2a; border-top-color:#00d4aa; border-radius:50%; animation:spin 0.6s linear infinite; }
+    @keyframes spin { to{transform:rotate(360deg)} }
+
+    .section-title { font-family:'JetBrains Mono',monospace; font-size:10px; font-weight:700; letter-spacing:0.12em; text-transform:uppercase; color:#444; padding:7px 12px 6px; border-bottom:1px solid #1a1a1a; display:flex; align-items:center; justify-content:space-between; }
+
+    /* Legend */
+    .legend-box { position:absolute; bottom:14px; left:14px; background:rgba(13,13,13,0.94); border:1px solid #1e1e1e; padding:10px 14px; display:flex; gap:18px; }
+    .legend-head { font-family:'JetBrains Mono',monospace; font-size:9px; font-weight:700; letter-spacing:0.12em; color:#3a3a3a; text-transform:uppercase; margin-bottom:7px; }
+    .legend-row { display:flex; align-items:center; gap:7px; font-family:'JetBrains Mono',monospace; font-size:9px; color:#666; margin-bottom:4px; }
+    .legend-line { width:20px; height:2px; border-radius:1px; flex-shrink:0; }
+
+    /* stat chips */
+    .stat-chip { display:inline-flex; align-items:center; gap:4px; font-family:'JetBrains Mono',monospace; font-size:9px; color:#444; padding:0 7px; border-left:1px solid #1a1a1a; }
+    .stat-chip:first-child { border-left:none; }
+    .chip-dot { width:5px; height:5px; border-radius:50%; flex-shrink:0; }
+
+    /* arch summary */
+    .arch-layer { display:flex; align-items:flex-start; gap:8px; margin-bottom:6px; }
+
+    #root { display:flex; flex-direction:column; height:100vh; }
+  </style>
+</head>
+<body><div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+const API_BASE = 'http://localhost:8000';
+
+const api = async (ep, method = 'GET', body = null) => {
+  const opts = { method, headers: { 'Content-Type': 'application/json' } };
+  if (body) opts.body = JSON.stringify(body);
+  const res  = await fetch(`${API_BASE}${ep}`, opts);
+  const data = await res.json();
+  return data.reports ? data.reports[0] : data;
+};
+
+// ── Protocol colours ─────────────────────────────────────────────
+const PROTO_MAP = {
+  http:     '#4a9eff',
+  https:    '#4a9eff',
+  redis:    '#ff6b6b',
+  tcp:      '#51cf66',
+  sql:      '#51cf66',
+  postgres: '#51cf66',
+  amqp:     '#fcc419',
+  rabbitmq: '#fcc419',
+  grpc:     '#c084fc',
+};
+const getProtoColor = (p) => {
+  if (!p) return '#3a3a3a';
+  const lp = p.toLowerCase();
+  if (PROTO_MAP[lp]) return PROTO_MAP[lp];
+  const k = Object.keys(PROTO_MAP).find(k => lp.includes(k));
+  return k ? PROTO_MAP[k] : '#3a3a3a';
+};
+const getProtoKey = (p) => {
+  if (!p) return 'default';
+  const lp = p.toLowerCase();
+  if (PROTO_MAP[lp]) return lp;
+  const k = Object.keys(PROTO_MAP).find(k => lp.includes(k));
+  return k || 'default';
+};
+const LEGEND_PROTOS = [
+  { key: 'http',  color: '#4a9eff', label: 'HTTP / HTTPS' },
+  { key: 'redis', color: '#ff6b6b', label: 'Redis'        },
+  { key: 'tcp',   color: '#51cf66', label: 'TCP / SQL'    },
+  { key: 'amqp',  color: '#fcc419', label: 'AMQP / MQ'   },
+  { key: 'grpc',  color: '#c084fc', label: 'gRPC'         },
+];
+const NODE_STATUS_COLOR = (s) => {
+  const st = (s || '').toLowerCase();
+  if (st === 'root_cause' || st === 'critical' || st === 'down') return '#ff4444';
+  if (st === 'degraded'   || st === 'victim')                    return '#ffaa00';
+  if (st === 'healthy')                                          return '#22c55e';
+  return '#444';
+};
+
+// ── Hierarchical layout ──────────────────────────────────────────
+function computeLayout(nodes, edges, W, H) {
+  const names = nodes.map(n => n.name);
+
+  // adjacency
+  const out = {}, inp = {};
+  names.forEach(n => { out[n] = []; inp[n] = []; });
+  edges.forEach(e => {
+    const s = e.source || e.from_service;
+    const t = e.target || e.to_service;
+    if (out[s] && inp[t]) { out[s].push(t); inp[t].push(s); }
+  });
+
+  // Topological sort (DFS post-order)
+  const visited = new Set(), topo = [];
+  const dfs = (n) => { if (visited.has(n)) return; visited.add(n); out[n].forEach(dfs); topo.push(n); };
+  names.forEach(dfs);
+  topo.reverse();
+
+  // Assign levels: longest path from any root
+  const level = {};
+  names.forEach(n => level[n] = 0);
+  topo.forEach(n => out[n].forEach(nx => { level[nx] = Math.max(level[nx], level[n] + 1); }));
+
+  const maxLv = Math.max(0, ...Object.values(level));
+
+  // Group by level
+  const byLevel = Array.from({ length: maxLv + 1 }, () => []);
+  names.forEach(n => byLevel[level[n]].push(n));
+
+  // Barycenter ordering — two forward passes to reduce crossings
+  const tempX = {};
+  for (let pass = 0; pass < 2; pass++) {
+    byLevel.forEach((lvNodes, lv) => {
+      if (lv > 0) {
+        lvNodes.sort((a, b) => {
+          const bc = (n) => {
+            const preds = inp[n].filter(p => tempX[p] != null);
+            return preds.length ? preds.reduce((s, p) => s + tempX[p], 0) / preds.length : W / 2;
+          };
+          return bc(a) - bc(b);
+        });
+      }
+      const PAD = 80, n = lvNodes.length;
+      lvNodes.forEach((name, i) => {
+        tempX[name] = n === 1 ? W / 2 : PAD + (i / (n - 1)) * (W - PAD * 2);
+      });
+    });
+  }
+
+  // Final positions
+  const PAD_X = 80, PAD_Y = 72;
+  const lvSpacing = maxLv > 0 ? (H - PAD_Y * 2) / maxLv : 0;
+
+  const pos = {};
+  byLevel.forEach((lvNodes, lv) => {
+    const y = PAD_Y + lv * lvSpacing;
+    const n = lvNodes.length;
+    lvNodes.forEach((name, i) => {
+      pos[name] = { x: n === 1 ? W / 2 : PAD_X + (i / (n - 1)) * (W - PAD_X * 2), y };
+    });
+  });
+
+  return pos;
+}
+
+// ── Port assignment: spread edges evenly at node boundary ────────
+const PORT_OFFSET = 27; // distance from node center to port
+const PORT_SPREAD = 14; // px between sibling ports
+
+function assignPorts(edges, pos) {
+  const outMap = {}, inMap = {};
+  edges.forEach(e => {
+    const s = e.source || e.from_service;
+    const t = e.target || e.to_service;
+    if (!outMap[s]) outMap[s] = [];
+    if (!inMap[t])  inMap[t]  = [];
+    outMap[s].push(e);
+    inMap[t].push(e);
+  });
+
+  // Outgoing ports: sorted by target.x → spread left-to-right
+  Object.entries(outMap).forEach(([name, es]) => {
+    const p = pos[name]; if (!p) return;
+    es.sort((a, b) => (pos[a.target || a.to_service]?.x || 0) - (pos[b.target || b.to_service]?.x || 0));
+    const n = es.length;
+    es.forEach((e, i) => {
+      e._sx = p.x + (n > 1 ? (i - (n - 1) / 2) * PORT_SPREAD : 0);
+      e._sy = p.y + PORT_OFFSET;
+    });
+  });
+
+  // Incoming ports: sorted by source.x
+  Object.entries(inMap).forEach(([name, es]) => {
+    const p = pos[name]; if (!p) return;
+    es.sort((a, b) => (pos[a.source || a.from_service]?.x || 0) - (pos[b.source || b.from_service]?.x || 0));
+    const n = es.length;
+    es.forEach((e, i) => {
+      e._tx = p.x + (n > 1 ? (i - (n - 1) / 2) * PORT_SPREAD : 0);
+      e._ty = p.y - PORT_OFFSET;
+    });
+  });
+}
+
+// ── Cubic-bezier S-curve path ────────────────────────────────────
+function makePath(e) {
+  const sx = e._sx, sy = e._sy, tx = e._tx, ty = e._ty;
+  if (sx == null || tx == null) return '';
+  const dy = ty - sy;
+  if (Math.abs(dy) < 10) {
+    // Same-level edge → small arc above
+    const mid = (sx + tx) / 2, arc = Math.min(Math.abs(tx - sx) * 0.6, 60);
+    return `M${sx},${sy} Q${mid},${Math.min(sy, ty) - arc} ${tx},${ty}`;
+  }
+  const ctrl = Math.abs(dy) * 0.45;
+  // True S-curve: control pts stay vertically above/below their endpoints
+  return `M${sx},${sy} C${sx},${sy + ctrl} ${tx},${ty - ctrl} ${tx},${ty}`;
+}
+
+// ── Legend ────────────────────────────────────────────────────────
+function GraphLegend({ edges }) {
+  const active = new Set((edges || []).map(e => getProtoKey(e.protocol || '')));
+  const shown  = LEGEND_PROTOS.filter(p => active.has(p.key));
+  return (
+    <div className="legend-box">
+      {/* Edge protocols */}
+      <div>
+        <div className="legend-head">Edge Protocol</div>
+        {shown.map(p => (
+          <div key={p.key} className="legend-row">
+            <div className="legend-line" style={{ background: p.color }} />
+            {p.label}
+          </div>
+        ))}
+        <div className="legend-row">
+          <div className="legend-line" style={{ background: '#ff4444', height: 2.5 }} />
+          Causal path
+        </div>
+      </div>
+      {/* Node types */}
+      <div>
+        <div className="legend-head">Node Type</div>
+        {[['◎','Gateway'],['○','Service'],['▭','Database'],['⬡','Cache'],['▬','Queue']].map(([ic,lb]) => (
+          <div key={lb} className="legend-row">
+            <span style={{ fontSize: 10, width: 14, textAlign: 'center', color: '#555' }}>{ic}</span>
+            {lb}
+          </div>
+        ))}
+      </div>
+      {/* Status */}
+      <div>
+        <div className="legend-head">Node Status</div>
+        {[['#22c55e','Healthy'],['#ffaa00','Degraded'],['#ff4444','Critical'],['#444','Unknown']].map(([c,lb]) => (
+          <div key={lb} className="legend-row">
+            <div style={{ width:7, height:7, borderRadius:'50%', background:c, flexShrink:0 }} />
+            {lb}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── Topology graph — fully static, no simulation ─────────────────
+function TopologyGraph({ nodes, links, selectedNode, onSelectNode, analysisResult, isAnimating, onAnimationDone }) {
+  const svgRef     = useRef(null);
+  const tooltipRef = useRef(null);
+  const nodeSelRef = useRef(null);
+  const posRef     = useRef({});   // persists positions for animation
+
+  // Build causal set from current analysis
+  const getCausalSet = (result) => {
+    const set = new Set();
+    if (!result?.causal_chain) return set;
+    const ch = result.causal_chain;
+    for (let i = 0; i < ch.length - 1; i++) {
+      set.add(`${ch[i].service}->${ch[i + 1].service}`);
+    }
+    return set;
+  };
+
+  const buildGraph = useCallback(() => {
+    if (!svgRef.current || !nodes || nodes.length === 0) return;
+
+    const container = svgRef.current.parentElement;
+    const W = container.clientWidth  || 800;
+    const H = container.clientHeight || 430;
+
+    // ── 1. Prep data ──────────────────────────────────────────────
+    const prepLinks = links.map(l => ({
+      ...l,
+      source: l.source || l.from_service,
+      target: l.target || l.to_service,
+    }));
+
+    // ── 2. Compute hierarchical positions ─────────────────────────
+    const pos = computeLayout(nodes, prepLinks, W, H);
+    posRef.current = pos;
+
+    // ── 3. Assign ports ───────────────────────────────────────────
+    assignPorts(prepLinks, pos);
+
+    // ── 4. Causal highlighting ────────────────────────────────────
+    const causalSet = getCausalSet(analysisResult);
+    const isCausal  = (e) => causalSet.has(`${e.source}->${e.target}`) || causalSet.has(`${e.target}->${e.source}`);
+
+    // ── 5. Degree maps ────────────────────────────────────────────
+    const inDeg = {}, outDeg = {};
+    nodes.forEach(n => { inDeg[n.name] = 0; outDeg[n.name] = 0; });
+    prepLinks.forEach(l => {
+      if (outDeg[l.source] != null) outDeg[l.source]++;
+      if (inDeg[l.target]  != null) inDeg[l.target]++;
+    });
+
+    // ── 6. Render ─────────────────────────────────────────────────
+    const svg = d3.select(svgRef.current);
+    svg.selectAll('*').remove();
+    svg.attr('width', W).attr('height', H);
+
+    // Arrow markers — one per protocol + causal
+    const defs = svg.append('defs');
+    [
+      { id: 'arr-http',    c: '#4a9eff' },
+      { id: 'arr-redis',   c: '#ff6b6b' },
+      { id: 'arr-tcp',     c: '#51cf66' },
+      { id: 'arr-amqp',    c: '#fcc419' },
+      { id: 'arr-grpc',    c: '#c084fc' },
+      { id: 'arr-default', c: '#3a3a3a' },
+      { id: 'arr-causal',  c: '#ff4444' },
+    ].forEach(({ id, c }) => {
+      defs.append('marker').attr('id', id)
+        .attr('viewBox', '0 -5 10 10').attr('refX', 10).attr('refY', 0)
+        .attr('markerWidth', 5).attr('markerHeight', 5).attr('orient', 'auto')
+        .append('path').attr('d', 'M0,-5L10,0L0,5').attr('fill', c);
+    });
+
+    const g = svg.append('g');
+
+    // Zoom / pan (no simulation = no layout reset on zoom)
+    svg.call(d3.zoom().scaleExtent([0.25, 3.5]).on('zoom', e => g.attr('transform', e.transform)));
+
+    // ── Draw edges (behind nodes) ─────────────────────────────────
+    const linkLayer = g.append('g');
+    const edgeTipEl = document.getElementById('edge-tip');
+
+    prepLinks.forEach(l => {
+      const causal  = isCausal(l);
+      const color   = causal ? '#ff4444' : getProtoColor(l.protocol);
+      const markId  = causal ? 'arr-causal' : `arr-${getProtoKey(l.protocol)}`;
+      const d       = makePath(l);
+      if (!d) return;
+
+      linkLayer.append('path')
+        .datum(l)
+        .attr('d', d)
+        .attr('fill', 'none')
+        .attr('stroke', color)
+        .attr('stroke-width', causal ? 2.5 : 1.5)
+        .attr('stroke-opacity', causal ? 1 : 0.6)
+        .attr('marker-end', `url(#${markId})`)
+        .style('cursor', 'pointer')
+        .on('mouseover', (ev) => {
+          if (!edgeTipEl) return;
+          edgeTipEl.style.display = 'block';
+          edgeTipEl.innerHTML =
+            `<span style="color:${color};font-weight:700">${(l.protocol || '').toUpperCase()}</span>` +
+            ` <span style="color:#3a3a3a">${l.source} → ${l.target}</span>` +
+            (l.description ? `<br/><span style="color:#555">${l.description}</span>` : '');
+        })
+        .on('mousemove', (ev) => {
+          if (!edgeTipEl) return;
+          const r = svgRef.current.getBoundingClientRect();
+          edgeTipEl.style.left = (ev.clientX - r.left + 14) + 'px';
+          edgeTipEl.style.top  = (ev.clientY - r.top  - 10) + 'px';
+        })
+        .on('mouseout', () => { if (edgeTipEl) edgeTipEl.style.display = 'none'; });
+
+      // Protocol label at curve midpoint
+      const mx  = (l._sx + l._tx) / 2;
+      const my  = (l._sy + l._ty) / 2 - 8;
+      const dy2 = l._ty - l._sy;
+      // Shift label perp to the edge so it doesn't sit on the curve
+      const len = Math.sqrt(Math.pow(l._tx - l._sx, 2) + dy2 * dy2) || 1;
+      const nx  = -dy2 / len * 10;
+      const ny  =  (l._tx - l._sx) / len * 10;
+
+      linkLayer.append('text')
+        .attr('x', mx + nx).attr('y', my + ny)
+        .attr('text-anchor', 'middle')
+        .attr('font-family', 'JetBrains Mono, monospace')
+        .attr('font-size', 8).attr('fill', color).attr('opacity', 0.65)
+        .attr('pointer-events', 'none')
+        .text((l.protocol || '').toUpperCase());
+    });
+
+    // ── Draw nodes ────────────────────────────────────────────────
+    const nodeLayer = g.append('g');
+    const tooltip   = d3.select(tooltipRef.current);
+
+    const nodeSel = nodeLayer.selectAll('g.node-g')
+      .data(nodes.map(n => ({ ...n, ...pos[n.name] })))
+      .join('g')
+      .attr('class', 'node-g')
+      .attr('transform', d => `translate(${d.x},${d.y})`)
+      .style('cursor', 'pointer')
+      .on('click', (ev, d) => { ev.stopPropagation(); onSelectNode(d); })
+      .on('mouseover', (ev, d) => {
+        tooltip.style('display', 'block').html(`
+          <div class="tooltip-title">${d.name}</div>
+          <div class="tooltip-row"><span>type</span><span class="tooltip-val">${d.service_type || 'service'}</span></div>
+          <div class="tooltip-row"><span>status</span><span class="tooltip-val">${d.status || 'unknown'}</span></div>
+          <div class="tooltip-sep"></div>
+          <div class="tooltip-row"><span>depends on</span><span class="tooltip-val">${outDeg[d.name] || 0} svc</span></div>
+          <div class="tooltip-row"><span>used by</span><span class="tooltip-val">${inDeg[d.name] || 0} svc</span></div>
+          ${(d.metadata?.error_rate != null) ? `<div class="tooltip-sep"></div><div class="tooltip-row"><span>error rate</span><span class="tooltip-val" style="color:${d.metadata.error_rate > 20 ? '#ff4444' : '#e5e5e5'}">${d.metadata.error_rate}%</span></div>` : ''}
+          ${(d.metadata?.cpu_usage  != null) ? `<div class="tooltip-row"><span>cpu</span><span class="tooltip-val">${d.metadata.cpu_usage}%</span></div>` : ''}
+          ${(d.metadata?.latency_ms != null) ? `<div class="tooltip-row"><span>latency p99</span><span class="tooltip-val">${d.metadata.latency_ms}ms</span></div>` : ''}
+        `);
+      })
+      .on('mousemove', (ev) => {
+        const r = svgRef.current.getBoundingClientRect();
+        tooltip.style('left', (ev.clientX - r.left + 16) + 'px').style('top', (ev.clientY - r.top - 10) + 'px');
+      })
+      .on('mouseout', () => tooltip.style('display', 'none'));
+
+    nodeSelRef.current = nodeSel;
+
+    nodeSel.each(function(d) {
+      const el    = d3.select(this);
+      const color = NODE_STATUS_COLOR(d.status);
+      const type  = (d.service_type || 'service').toLowerCase();
+
+      // Selection ring
+      el.append('circle').attr('class', 'node-ring').attr('r', 32);
+
+      // Shape by service type
+      if (type === 'database') {
+        el.append('ellipse').attr('rx', 20).attr('ry', 6).attr('cy', -14)
+          .attr('fill', '#141414').attr('stroke', color).attr('stroke-width', 1.5);
+        el.append('rect').attr('x', -20).attr('y', -14).attr('width', 40).attr('height', 28)
+          .attr('fill', '#0e0e0e').attr('stroke', color).attr('stroke-width', 1.5);
+        el.append('ellipse').attr('rx', 20).attr('ry', 6).attr('cy', 14)
+          .attr('fill', '#141414').attr('stroke', color).attr('stroke-width', 1.5);
+      } else if (type === 'cache') {
+        el.append('polygon').attr('points', '0,-22 19,-11 19,11 0,22 -19,11 -19,-11')
+          .attr('fill', '#0e0e0e').attr('stroke', color).attr('stroke-width', 1.5);
+      } else if (type === 'queue') {
+        el.append('rect').attr('x', -26).attr('y', -12).attr('width', 52).attr('height', 24)
+          .attr('fill', '#0e0e0e').attr('stroke', color).attr('stroke-width', 1.5).attr('rx', 3);
+        el.append('ellipse').attr('rx', 7).attr('ry', 12).attr('cx', -26)
+          .attr('fill', '#141414').attr('stroke', color).attr('stroke-width', 1);
+        el.append('ellipse').attr('rx', 7).attr('ry', 12).attr('cx', 26)
+          .attr('fill', '#141414').attr('stroke', color).attr('stroke-width', 1);
+      } else if (type === 'gateway') {
+        el.append('circle').attr('r', 22)
+          .attr('fill', '#0e0e0e').attr('stroke', color).attr('stroke-width', 2);
+        el.append('circle').attr('r', 28).attr('fill', 'none')
+          .attr('stroke', color).attr('stroke-width', 1)
+          .attr('stroke-dasharray', '4,3').attr('opacity', 0.3);
+      } else {
+        el.append('circle').attr('r', 20)
+          .attr('fill', '#0e0e0e').attr('stroke', color).attr('stroke-width', 1.5);
+      }
+
+      // Status dot (top-right)
+      el.append('circle').attr('r', 4).attr('cx', 14).attr('cy', -14)
+        .attr('fill', color).attr('stroke', '#0a0a0a').attr('stroke-width', 2);
+
+      // Type abbreviation
+      const abbr = { database: 'DB', cache: 'CH', queue: 'MQ', gateway: 'GW' };
+      if (abbr[type]) {
+        el.append('text')
+          .attr('font-family', 'JetBrains Mono, monospace').attr('font-size', 7)
+          .attr('text-anchor', 'middle').attr('dy', '0.35em')
+          .attr('fill', color).attr('opacity', 0.45).attr('pointer-events', 'none')
+          .text(abbr[type]);
+      }
+
+      // Name label below node
+      const label = d.name.length > 14 ? d.name.substring(0, 12) + '..' : d.name;
+      el.append('text').attr('class', 'node-text')
+        .attr('dy', type === 'queue' ? 28 : 36).text(label);
+    });
+
+    svg.on('click', () => onSelectNode(null));
+
+  }, [nodes, links, analysisResult]);
+
+  // ── Re-apply selection highlight without rebuilding ───────────
+  useEffect(() => {
+    if (!nodeSelRef.current) return;
+    nodeSelRef.current.each(function(d) {
+      const sel = selectedNode && selectedNode.name === d.name;
+      d3.select(this).select('.node-ring').attr('opacity', sel ? 0.35 : 0);
+      d3.select(this).selectAll('circle:not(.node-ring), rect, polygon, ellipse')
+        .filter(function() { return !d3.select(this).classed('node-ring'); })
+        .attr('stroke-width', sel ? 2.5 : 1.5);
+    });
+  }, [selectedNode]);
+
+  // ── Walker animation (runs after build) ───────────────────────
+  useEffect(() => {
+    if (!isAnimating || !analysisResult?.causal_chain || !svgRef.current) return;
+    const chain = analysisResult.causal_chain;
+    if (chain.length < 2) return;
+
+    const svg = d3.select(svgRef.current).select('g'); // inner g (zoomed)
+    const dot = svg.append('circle')
+      .attr('r', 7).attr('fill', '#00d4aa').attr('opacity', 0).attr('pointer-events', 'none');
+
+    let step = 0;
+    const pos = posRef.current;
+
+    const tick = () => {
+      if (step >= chain.length) { dot.remove(); if (onAnimationDone) onAnimationDone(); return; }
+      const cur = pos[chain[step].service];
+      if (!cur) { step++; tick(); return; }
+
+      // Ring pulse on the node
+      if (nodeSelRef.current) {
+        nodeSelRef.current.filter(d => d.name === chain[step].service)
+          .select('.node-ring')
+          .attr('opacity', 1).attr('r', 32)
+          .transition().duration(700).attr('r', 46).attr('opacity', 0).attr('r', 32);
+      }
+
+      if (step === 0) {
+        dot.attr('opacity', 1).attr('cx', cur.x).attr('cy', cur.y);
+      } else {
+        const prev = pos[chain[step - 1].service] || cur;
+        dot.attr('opacity', 1).attr('cx', prev.x).attr('cy', prev.y)
+          .transition().duration(800).ease(d3.easeCubicInOut)
+          .attr('cx', cur.x).attr('cy', cur.y);
+      }
+      step++;
+      setTimeout(tick, 950);
+    };
+    setTimeout(tick, 400);
+  }, [isAnimating]);
+
+  // ── Rebuild when data changes ─────────────────────────────────
+  useEffect(() => { buildGraph(); }, [nodes, links, analysisResult]);
+
+  return (
+    <div style={{ width: '100%', height: '100%', position: 'relative' }}>
+      <svg ref={svgRef} style={{ width: '100%', height: '100%', display: 'block' }} />
+      <div ref={tooltipRef} className="tooltip" style={{ display: 'none', position: 'absolute' }} />
+      <div id="edge-tip" className="edge-tip" style={{ display: 'none', position: 'absolute' }} />
+      <GraphLegend edges={links || []} />
+    </div>
+  );
+}
+
+// ── Helpers ───────────────────────────────────────────────────────
+function ToastContainer({ toasts }) {
+  return (
+    <div className="toast-container">
+      {toasts.map(t => (
+        <div key={t.id} className={`toast ${t.type}`}>
+          <span style={{ color: t.type === 'success' ? '#22c55e' : t.type === 'error' ? '#ff4444' : '#00d4aa', marginRight: 8 }}>
+            {t.type === 'success' ? '✓' : t.type === 'error' ? '✗' : '●'}
+          </span>
+          {t.message}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MetricRow({ label, value, unit = '%', max = 100, color }) {
+  const pct = Math.min(100, Math.max(0, (value / max) * 100));
+  const c   = color || (pct > 80 ? '#ff4444' : pct > 60 ? '#ffaa00' : '#22c55e');
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
+        <span style={{ color: '#555', fontFamily: 'JetBrains Mono', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.08em' }}>{label}</span>
+        <span style={{ color: '#e5e5e5', fontFamily: 'JetBrains Mono', fontSize: 11, fontWeight: 600 }}>{value != null ? `${value}${unit}` : '—'}</span>
+      </div>
+      <div className="metric-bar-bg"><div className="metric-bar-fill" style={{ width: `${pct}%`, background: c }} /></div>
+    </div>
+  );
+}
+
+function StatusBadge({ status }) {
+  const s = (status || 'unknown').toLowerCase();
+  const c = s === 'root_cause' || s === 'critical' || s === 'down' ? '#ff4444'
+          : s === 'degraded'   || s === 'victim'                   ? '#ffaa00'
+          : s === 'healthy'                                         ? '#22c55e' : '#444';
+  return <span style={{ fontFamily: 'JetBrains Mono', fontSize: 9, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: c, border: `1px solid ${c}`, padding: '1px 6px' }}>{status || 'unknown'}</span>;
+}
+
+// ── Landing Screen ────────────────────────────────────────────────
+const SCENARIOS = [
+  {
+    id: 'ecommerce',
+    title: 'E-Commerce Platform',
+    icon: '🛒',
+    tagline: 'High-traffic retail microservices',
+    services: 10,
+    deps: 15,
+    incident: 'postgres-db connection pool exhausted → order-service cascades → API timeouts',
+    trigger: 'api-gateway',
+    error: 'Gateway timeout 504 on /api/orders',
+    protocols: ['http','tcp','redis','amqp'],
+    types: ['gateway','service','database','cache','queue'],
+    features: ['Causal chain traversal','DB failure pattern','Circuit breaker evidence','Rule-based + LLM analysis'],
+    accentColor: '#00d4aa',
+  },
+  {
+    id: 'streaming',
+    title: 'Media Streaming Platform',
+    icon: '▶',
+    tagline: 'Video-on-demand infrastructure at scale',
+    services: 12,
+    deps: 17,
+    incident: 'cassandra-db node DOWN → QUORUM lost → content/user/recommendation services fail',
+    trigger: 'cdn-edge',
+    error: 'Video stall rate 38% — content service unavailable',
+    protocols: ['http','grpc','tcp','redis','amqp'],
+    types: ['gateway','service','database','cache','queue','search'],
+    features: ['gRPC edge detection','Multi-service cascade','Search & ML services','Cassandra quorum failure'],
+    accentColor: '#c084fc',
+  },
+  {
+    id: 'fintech',
+    title: 'FinTech Banking',
+    icon: '🏦',
+    tagline: 'PCI-DSS compliant payment processing',
+    services: 12,
+    deps: 16,
+    incident: 'fraud-detector OOM crash → CrashLoopBackOff → all transactions blocked',
+    trigger: 'api-gateway',
+    error: 'POST /v1/transactions timing out — fraud check unresponsive',
+    protocols: ['http','grpc','tcp','redis','amqp'],
+    types: ['gateway','service','database','cache','queue'],
+    features: ['gRPC mandatory path','ML service failure','Primary + replica DBs','Compliance audit trail'],
+    accentColor: '#fcc419',
+  },
+];
+
+const PROTO_PILL_COLOR = { http:'#4a9eff', grpc:'#c084fc', tcp:'#51cf66', redis:'#ff6b6b', amqp:'#fcc419' };
+const TYPE_DOT_COLOR   = { gateway:'#00d4aa', service:'#4a9eff', database:'#51cf66', cache:'#ff6b6b', queue:'#fcc419', search:'#c084fc' };
+
+function LandingScreen({ onLoadScenario, onShowUpload, loading }) {
+  const [hovered, setHovered] = React.useState(null);
+
+  return (
+    <div style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', height:'100%', padding:'24px 32px', overflow:'auto', background:'#0a0a0a' }}>
+
+      {/* Brand */}
+      <div style={{ textAlign:'center', marginBottom:36 }}>
+        <div style={{ fontFamily:'JetBrains Mono', fontWeight:700, fontSize:22, letterSpacing:'0.18em', color:'#00d4aa', marginBottom:6 }}>ROOTWALKER</div>
+        <div style={{ fontFamily:'JetBrains Mono', fontSize:11, color:'#333', letterSpacing:'0.1em' }}>AI-POWERED INCIDENT ROOT CAUSE ANALYSIS</div>
+        <div style={{ width:48, height:1, background:'linear-gradient(90deg,transparent,#00d4aa,transparent)', margin:'12px auto 0' }} />
+      </div>
+
+      {/* Scenario cards */}
+      <div style={{ display:'flex', gap:14, width:'100%', maxWidth:1100, marginBottom:28 }}>
+        {SCENARIOS.map(s => (
+          <div
+            key={s.id}
+            onMouseEnter={() => setHovered(s.id)}
+            onMouseLeave={() => setHovered(null)}
+            style={{
+              flex:1, background:'#0d0d0d', border:`1px solid ${hovered===s.id ? s.accentColor : '#1e1e1e'}`,
+              padding:'18px 16px', cursor:'pointer', transition:'border-color 0.15s',
+              display:'flex', flexDirection:'column', gap:0,
+              opacity: loading ? 0.5 : 1,
+            }}
+            onClick={() => !loading && onLoadScenario(s.id)}
+          >
+            {/* Header */}
+            <div style={{ display:'flex', alignItems:'flex-start', justifyContent:'space-between', marginBottom:10 }}>
+              <div>
+                <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:3 }}>
+                  <span style={{ fontSize:16 }}>{s.icon}</span>
+                  <span style={{ fontFamily:'JetBrains Mono', fontWeight:700, fontSize:12, color: hovered===s.id ? s.accentColor : '#e5e5e5', letterSpacing:'0.04em' }}>{s.title}</span>
+                </div>
+                <div style={{ fontFamily:'JetBrains Mono', fontSize:9, color:'#444', letterSpacing:'0.06em' }}>{s.tagline}</div>
+              </div>
+              <div style={{ display:'flex', gap:6, flexShrink:0 }}>
+                <div style={{ fontFamily:'JetBrains Mono', fontSize:9, color:'#333', padding:'2px 6px', border:'1px solid #1e1e1e' }}>{s.services} SVC</div>
+                <div style={{ fontFamily:'JetBrains Mono', fontSize:9, color:'#333', padding:'2px 6px', border:'1px solid #1e1e1e' }}>{s.deps} EDGES</div>
+              </div>
+            </div>
+
+            {/* Service type dots */}
+            <div style={{ display:'flex', gap:5, marginBottom:10, flexWrap:'wrap' }}>
+              {s.types.map(t => (
+                <div key={t} style={{ display:'flex', alignItems:'center', gap:4 }}>
+                  <div style={{ width:6, height:6, borderRadius:'50%', background: TYPE_DOT_COLOR[t] || '#444' }} />
+                  <span style={{ fontFamily:'JetBrains Mono', fontSize:8, color:'#444', textTransform:'capitalize' }}>{t}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Protocol pills */}
+            <div style={{ display:'flex', gap:4, marginBottom:12, flexWrap:'wrap' }}>
+              {s.protocols.map(p => (
+                <div key={p} style={{ padding:'1px 6px', border:`1px solid ${PROTO_PILL_COLOR[p] || '#333'}`, fontFamily:'JetBrains Mono', fontSize:8, color: PROTO_PILL_COLOR[p] || '#333', textTransform:'uppercase', letterSpacing:'0.06em' }}>{p}</div>
+              ))}
+            </div>
+
+            {/* Incident */}
+            <div style={{ background:'#111', border:'1px solid #1a1a1a', borderLeft:`2px solid #ff4444`, padding:'7px 10px', marginBottom:12 }}>
+              <div style={{ fontFamily:'JetBrains Mono', fontSize:8, color:'#ff4444', fontWeight:700, letterSpacing:'0.08em', marginBottom:3 }}>⚡ INCIDENT SCENARIO</div>
+              <div style={{ fontFamily:'JetBrains Mono', fontSize:9, color:'#555', lineHeight:1.6 }}>{s.incident}</div>
+            </div>
+
+            {/* Feature list */}
+            <div style={{ flex:1, marginBottom:14 }}>
+              {s.features.map(f => (
+                <div key={f} style={{ display:'flex', alignItems:'center', gap:6, marginBottom:4 }}>
+                  <div style={{ width:3, height:3, borderRadius:'50%', background: s.accentColor, flexShrink:0 }} />
+                  <span style={{ fontFamily:'JetBrains Mono', fontSize:9, color:'#444' }}>{f}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* CTA */}
+            <div style={{
+              padding:'7px 12px', border:`1px solid ${hovered===s.id ? s.accentColor : '#2a2a2a'}`,
+              background: hovered===s.id ? `${s.accentColor}10` : 'transparent',
+              fontFamily:'JetBrains Mono', fontSize:10, fontWeight:700, letterSpacing:'0.08em',
+              color: hovered===s.id ? s.accentColor : '#333',
+              textAlign:'center', transition:'all 0.15s',
+              display:'flex', alignItems:'center', justifyContent:'center', gap:6,
+            }}>
+              {loading ? <><div className="spinner" /> LOADING…</> : `LOAD ${s.title.toUpperCase()} →`}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Divider */}
+      <div style={{ display:'flex', alignItems:'center', gap:12, width:'100%', maxWidth:1100, marginBottom:20 }}>
+        <div style={{ flex:1, height:1, background:'#1a1a1a' }} />
+        <span style={{ fontFamily:'JetBrains Mono', fontSize:9, color:'#2a2a2a', letterSpacing:'0.12em' }}>OR IMPORT YOUR OWN PROJECT</span>
+        <div style={{ flex:1, height:1, background:'#1a1a1a' }} />
+      </div>
+
+      {/* Upload option */}
+      <div style={{ width:'100%', maxWidth:1100 }}>
+        <div
+          onClick={() => !loading && onShowUpload()}
+          style={{
+            background:'#0d0d0d', border:'1px dashed #2a2a2a', padding:'14px 20px',
+            display:'flex', alignItems:'center', gap:16, cursor:'pointer',
+            transition:'border-color 0.15s',
+          }}
+          onMouseEnter={e => e.currentTarget.style.borderColor = '#444'}
+          onMouseLeave={e => e.currentTarget.style.borderColor = '#2a2a2a'}
+        >
+          <span style={{ fontFamily:'JetBrains Mono', fontSize:18, color:'#333' }}>⬆</span>
+          <div>
+            <div style={{ fontFamily:'JetBrains Mono', fontSize:11, fontWeight:700, color:'#555', marginBottom:3 }}>Upload a ZIP of your project</div>
+            <div style={{ fontFamily:'JetBrains Mono', fontSize:9, color:'#2a2a2a', lineHeight:1.6 }}>
+              Auto-detects services from docker-compose.yml, Kubernetes manifests, .env files, and source code HTTP/DB calls
+            </div>
+          </div>
+          <div style={{ marginLeft:'auto', fontFamily:'JetBrains Mono', fontSize:9, color:'#2a2a2a', border:'1px solid #1e1e1e', padding:'4px 10px', whiteSpace:'nowrap' }}>BROWSE FILE →</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UploadModal({ onClose, onUpload, ingesting }) {
+  const [dragOver, setDragOver] = useState(false);
+  const [file, setFile]         = useState(null);
+  const inputRef = useRef(null);
+
+  const handleFile = (f) => {
+    if (!f) return;
+    if (!f.name.endsWith('.zip')) { alert('Please upload a .zip file'); return; }
+    setFile(f);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault(); setDragOver(false);
+    handleFile(e.dataTransfer.files[0]);
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal" style={{ minWidth: 480 }} onClick={e => e.stopPropagation()}>
+        <div className="modal-title">⬆ Import Project</div>
+
+        <div style={{ fontFamily: 'JetBrains Mono', fontSize: 11, color: '#555', marginBottom: 16, lineHeight: 1.7 }}>
+          Upload a <span style={{ color: '#00d4aa' }}>.zip</span> of your project. RootWalker will scan for:
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 20 }}>
+          {[
+            ['docker-compose.yml', 'Services, depends_on, env URLs'],
+            ['Kubernetes YAMLs', 'Service resources, Deployments'],
+            ['Source code', 'HTTP client calls (axios, requests…)'],
+            ['.env files', 'Connection strings & DB URLs'],
+            ['package.json', 'Service name detection'],
+            ['pyproject.toml', 'Python service name detection'],
+          ].map(([title, desc]) => (
+            <div key={title} style={{ background: '#0d0d0d', border: '1px solid #1a1a1a', padding: '7px 10px' }}>
+              <div style={{ fontFamily: 'JetBrains Mono', fontSize: 10, color: '#00d4aa', fontWeight: 700, marginBottom: 2 }}>{title}</div>
+              <div style={{ fontFamily: 'JetBrains Mono', fontSize: 9, color: '#444', lineHeight: 1.5 }}>{desc}</div>
+            </div>
+          ))}
+        </div>
+
+        <div
+          onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={handleDrop}
+          onClick={() => inputRef.current?.click()}
+          style={{
+            border: `2px dashed ${dragOver ? '#00d4aa' : file ? '#22c55e' : '#2a2a2a'}`,
+            background: dragOver ? 'rgba(0,212,170,0.04)' : '#0d0d0d',
+            padding: '28px 20px',
+            textAlign: 'center',
+            cursor: 'pointer',
+            marginBottom: 16,
+            transition: 'border-color 0.15s, background 0.15s',
+          }}
+        >
+          <input ref={inputRef} type="file" accept=".zip" style={{ display: 'none' }}
+            onChange={e => handleFile(e.target.files[0])} />
+          {file ? (
+            <div>
+              <div style={{ fontFamily: 'JetBrains Mono', fontSize: 13, color: '#22c55e', fontWeight: 700, marginBottom: 4 }}>✓ {file.name}</div>
+              <div style={{ fontFamily: 'JetBrains Mono', fontSize: 10, color: '#444' }}>{(file.size / 1024).toFixed(0)} KB — click to change</div>
+            </div>
+          ) : (
+            <div>
+              <div style={{ fontFamily: 'JetBrains Mono', fontSize: 13, color: '#333', marginBottom: 6 }}>Drop .zip here or click to browse</div>
+              <div style={{ fontFamily: 'JetBrains Mono', fontSize: 10, color: '#2a2a2a' }}>Exclude node_modules / .venv to keep it small</div>
+            </div>
+          )}
+        </div>
+
+        <div style={{ fontFamily: 'JetBrains Mono', fontSize: 10, color: '#333', marginBottom: 16, padding: '8px 10px', background: '#0d0d0d', border: '1px solid #1a1a1a' }}>
+          ⚠ Importing will <span style={{ color: '#ff6b6b' }}>replace the current topology</span>. Export your existing graph first if needed.
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <button className="btn" onClick={onClose} disabled={ingesting}>Cancel</button>
+          <button className="btn btn-primary" disabled={!file || ingesting} onClick={() => onUpload(file)}>
+            {ingesting ? <><div className="spinner" /> Scanning…</> : '⬆ Import'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AddServiceModal({ onClose, onAdd }) {
+  const [name, setName] = useState('');
+  const [type, setType] = useState('service');
+  const [loading, setLoading] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault(); if (!name.trim()) return; setLoading(true);
+    try { await onAdd({ name: name.trim(), service_type: type, metadata: {} }); onClose(); }
+    finally { setLoading(false); }
+  };
+  return (
+    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal">
+        <div className="modal-title">Add Service</div>
+        <form onSubmit={submit}>
+          <div style={{ marginBottom: 16 }}>
+            <div className="label">Service Name</div>
+            <input className="input" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. payment-service" autoFocus />
+          </div>
+          <div style={{ marginBottom: 24 }}>
+            <div className="label">Service Type</div>
+            <div style={{ position: 'relative' }}>
+              <select className="select" value={type} onChange={e => setType(e.target.value)}>
+                {['service','database','cache','queue','gateway'].map(t => <option key={t} value={t}>{t}</option>)}
+              </select>
+              <span style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', color: '#444', pointerEvents: 'none' }}>▾</span>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button type="button" className="btn" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn btn-primary" disabled={loading || !name.trim()}>
+              {loading ? <div className="spinner" /> : null}{loading ? 'Adding…' : 'Add Service'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function ArchSummary({ nodes, edges }) {
+  const byType = {};
+  (nodes || []).forEach(n => { const t = n.service_type || 'service'; byType[t] = (byType[t] || 0) + 1; });
+
+  const layers = [
+    { type: 'gateway',  label: 'EDGE',  color: '#00d4aa', desc: 'Entry point — routes external traffic inward' },
+    { type: 'service',  label: 'APP',   color: '#4a9eff', desc: 'Business logic — orders, auth, users, payments' },
+    { type: 'database', label: 'DATA',  color: '#51cf66', desc: 'Persistent storage — relational databases' },
+    { type: 'cache',    label: 'CACHE', color: '#ff6b6b', desc: 'In-memory store — sessions, hot data' },
+    { type: 'queue',    label: 'ASYNC', color: '#fcc419', desc: 'Message broker — async event processing' },
+  ].filter(l => byType[l.type]);
+
+  const protoCount = {};
+  (edges || []).forEach(e => { const p = e.protocol || 'unknown'; protoCount[p] = (protoCount[p] || 0) + 1; });
+
+  return (
+    <div style={{ padding: '10px 14px', overflow: 'auto' }}>
+      <div style={{ fontFamily: 'JetBrains Mono', fontSize: 9, color: '#333', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 10 }}>Architecture Overview</div>
+      {layers.map((l, i) => (
+        <div key={l.type} className="arch-layer">
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: 14, paddingTop: 3, flexShrink: 0 }}>
+            <div style={{ width: 6, height: 6, borderRadius: '50%', background: l.color }} />
+            {i < layers.length - 1 && <div style={{ width: 1, flex: 1, background: '#1a1a1a', marginTop: 3, minHeight: 8 }} />}
+          </div>
+          <div>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 1 }}>
+              <span style={{ fontFamily: 'JetBrains Mono', fontSize: 9, fontWeight: 700, color: l.color, letterSpacing: '0.06em' }}>{l.label}</span>
+              <span style={{ fontFamily: 'JetBrains Mono', fontSize: 10, color: '#777' }}>{byType[l.type]}×</span>
+              <span style={{ fontFamily: 'JetBrains Mono', fontSize: 9, color: '#333', textTransform: 'capitalize' }}>{l.type}{byType[l.type] > 1 ? 's' : ''}</span>
+            </div>
+            <div style={{ fontFamily: 'JetBrains Mono', fontSize: 9, color: '#3a3a3a', lineHeight: 1.5 }}>{l.desc}</div>
+          </div>
+        </div>
+      ))}
+      {Object.keys(protoCount).length > 0 && (
+        <div style={{ borderTop: '1px solid #141414', paddingTop: 8, marginTop: 6 }}>
+          <div style={{ fontFamily: 'JetBrains Mono', fontSize: 9, color: '#333', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 6 }}>{(edges || []).length} Links</div>
+          {Object.entries(protoCount).map(([p, n]) => (
+            <div key={p} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
+              <div style={{ width: 20, height: 2, background: getProtoColor(p), borderRadius: 1 }} />
+              <span style={{ fontFamily: 'JetBrains Mono', fontSize: 9, color: '#555', textTransform: 'uppercase' }}>{p}</span>
+              <span style={{ fontFamily: 'JetBrains Mono', fontSize: 9, color: '#333', marginLeft: 'auto' }}>{n}×</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Main App ──────────────────────────────────────────────────────
+function App() {
+  const [topology,       setTopology]       = useState({ nodes: [], edges: [] });
+  const [services,       setServices]       = useState([]);
+  const [selectedNode,   setSelectedNode]   = useState(null);
+  const [health,         setHealth]         = useState(null);
+  const [incidents,      setIncidents]      = useState([]);
+  const [triggerService, setTriggerService] = useState('');
+  const [errorMessage,   setErrorMessage]   = useState('');
+  const [analysisResult, setAnalysisResult] = useState(null);
+  const [analyzing,      setAnalyzing]      = useState(false);
+  const [isAnimating,    setIsAnimating]    = useState(false);
+  const [showAddModal,   setShowAddModal]   = useState(false);
+  const [toasts,         setToasts]         = useState([]);
+  const [seeding,        setSeeding]        = useState(false);
+  const [logs,           setLogs]           = useState([]);
+  const [showUpload,     setShowUpload]     = useState(false);
+  const [ingesting,      setIngesting]      = useState(false);
+
+  const addToast = useCallback((msg, type = 'info') => {
+    const id = Date.now();
+    setToasts(p => [...p, { id, message: msg, type }]);
+    setTimeout(() => setToasts(p => p.filter(t => t.id !== id)), 3500);
+  }, []);
+
+  const loadTopology  = useCallback(async () => { try { const d = await api('/walker/get_topology');  if (d) setTopology(d);      } catch { addToast('Topology load failed', 'error'); } }, [addToast]);
+  const loadHealth    = useCallback(async () => { try { setHealth(await api('/walker/health_check'));                              } catch { setHealth(null); } }, []);
+  const loadIncidents = useCallback(async () => { try { const d = await api('/walker/list_incidents'); if (d) setIncidents(Array.isArray(d) ? d : (d.incidents || [])); } catch {} }, []);
+  const loadServices  = useCallback(async () => {
+    try {
+      const d = await api('/walker/list_services');
+      if (d) {
+        const list = Array.isArray(d) ? d : (d.services || []);
+        setServices(list);
+        if (list.length && !triggerService) setTriggerService(list[0].name || list[0]);
+      }
+    } catch {}
+  }, [triggerService]);
+
+  useEffect(() => { loadHealth(); }, []);
+
+  const seedDemo = async () => {
+    setSeeding(true);
+    try { await api('/walker/seed_demo', 'POST', {}); addToast('Demo topology seeded', 'success'); await loadTopology(); await loadServices(); await loadHealth(); }
+    catch (e) { addToast('Seed failed: ' + e.message, 'error'); }
+    finally { setSeeding(false); }
+  };
+
+  const loadScenario = async (scenario) => {
+    setSeeding(true);
+    try {
+      await api('/walker/seed_scenario', 'POST', { scenario });
+      addToast(`${scenario} scenario loaded`, 'success');
+      await loadTopology(); await loadServices(); await loadHealth(); await loadIncidents();
+    } catch (e) { addToast('Failed to load scenario: ' + e.message, 'error'); }
+    finally { setSeeding(false); }
+  };
+
+  const ingestCodebase = async (file) => {
+    setIngesting(true);
+    try {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      const b64 = btoa(binary);
+      const result = await api('/walker/ingest_codebase', 'POST', { zip_b64: b64, clear_existing: true });
+      if (result?.error) { addToast('Scan error: ' + result.error, 'error'); return; }
+      addToast(`Imported ${result.services_created} services, ${result.dependencies_created} dependencies`, 'success');
+      setShowUpload(false);
+      await loadTopology(); await loadServices(); await loadHealth();
+    } catch (e) { addToast('Upload failed: ' + e.message, 'error'); }
+    finally { setIngesting(false); }
+  };
+
+  const handleAddService = async (payload) => {
+    try { await api('/walker/add_service', 'POST', payload); addToast(`"${payload.name}" added`, 'success'); await loadTopology(); await loadServices(); }
+    catch (e) { addToast('Add failed', 'error'); throw e; }
+  };
+
+  const runAnalysis = useCallback(async () => {
+    if (!triggerService) { addToast('Select a trigger service', 'error'); return; }
+    setAnalyzing(true); setAnalysisResult(null); setIsAnimating(false);
+    try {
+      const result = await api('/walker/analyze_incident', 'POST', { trigger_service: triggerService, error_message: errorMessage || 'Service unavailable' });
+      setAnalysisResult(result); setIsAnimating(true); addToast('Analysis complete', 'success');
+      const rcSvc = result?.root_cause?.service || result?.root_cause_service;
+      if (rcSvc) {
+        try {
+          const plan = await api('/walker/generate_recovery_plan', 'POST', { root_cause_service: rcSvc });
+          if (plan) setAnalysisResult(prev => ({ ...prev, recovery_plan: plan }));
+        } catch {}
+      }
+      await loadTopology();
+    } catch (e) { addToast('Analysis failed: ' + e.message, 'error'); }
+    finally { setAnalyzing(false); }
+  }, [triggerService, errorMessage, addToast, loadTopology]);
+
+  useEffect(() => {
+    const h = (e) => {
+      if (['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) return;
+      if (e.code === 'Space') { e.preventDefault(); runAnalysis(); }
+      if (e.code === 'KeyR' && nodes.length > 0) { loadTopology(); loadServices(); addToast('Refreshed', 'info'); }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [runAnalysis, loadTopology, loadServices, addToast]);
+
+  const handleSelectNode = (node) => {
+    setSelectedNode(node);
+    if (node?.metadata?.logs) setLogs(Array.isArray(node.metadata.logs) ? node.metadata.logs : [node.metadata.logs]);
+    else setLogs([]);
+  };
+
+  const nodes = topology.nodes || topology.services || [];
+  const edges = topology.edges || topology.dependencies || [];
+  const svcNames = services.length ? services.map(s => typeof s === 'string' ? s : s.name) : nodes.map(n => n.name);
+
+  const causalChain = analysisResult?.causal_chain || [];
+  const remSteps    = analysisResult?.remediation_steps || analysisResult?.recovery_plan?.recovery_plans?.[0]?.remediation_steps || [];
+
+  const selectedMeta = selectedNode?.metadata || {};
+  const dependsOn    = selectedNode ? edges.filter(e => (e.source || e.from_service) === selectedNode.name) : [];
+  const usedBy       = selectedNode ? edges.filter(e => (e.target || e.to_service)   === selectedNode.name) : [];
+
+  // Stats for header
+  const typeCount = {};
+  nodes.forEach(n => { const t = n.service_type || 'service'; typeCount[t] = (typeCount[t] || 0) + 1; });
+  const typeChips = [
+    { type: 'gateway', color: '#00d4aa', short: 'GW' },
+    { type: 'service', color: '#4a9eff', short: 'SVC' },
+    { type: 'database',color: '#51cf66', short: 'DB' },
+    { type: 'cache',   color: '#ff6b6b', short: 'CH' },
+    { type: 'queue',   color: '#fcc419', short: 'MQ' },
+  ].filter(c => typeCount[c.type]);
+
+  const healthColor = !health ? '#444'
+    : health.overall_status === 'healthy'  ? '#22c55e'
+    : health.overall_status === 'degraded' ? '#ffaa00' : '#ff4444';
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: '#0a0a0a', overflow: 'hidden' }}>
+
+      {/* ── HEADER ── */}
+      <div style={{ display:'flex', alignItems:'center', gap:14, padding:'0 16px', height:44, borderBottom:'1px solid #161616', flexShrink:0, background:'#0d0d0d' }}>
+        <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+          <span style={{ fontFamily:'JetBrains Mono', fontWeight:700, fontSize:14, letterSpacing:'0.12em', color:'#00d4aa' }}>ROOTWALKER</span>
+          <span style={{ color:'#1e1e1e' }}>|</span>
+          <span style={{ fontFamily:'JetBrains Mono', fontSize:10, color:'#333', letterSpacing:'0.08em' }}>MISSION CONTROL</span>
+        </div>
+        <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+          <span style={{ width:7, height:7, background:healthColor, borderRadius:'50%', display:'inline-block' }} />
+          <span style={{ fontFamily:'JetBrains Mono', fontSize:10, color:healthColor, letterSpacing:'0.06em', textTransform:'uppercase' }}>
+            {health?.overall_status || 'connecting'}
+          </span>
+          {health?.summary && <span style={{ fontFamily:'JetBrains Mono', fontSize:9, color:'#2a2a2a' }}>({health.summary.critical > 0 ? `${health.summary.critical} critical` : `${health.summary.healthy} ok`})</span>}
+        </div>
+        <div style={{ flex:1 }} />
+        <span style={{ fontFamily:'JetBrains Mono', fontSize:10, color:'#2a2a2a' }}>SPACE=analyze  R=refresh</span>
+        <button className="btn" disabled={seeding} onClick={seedDemo}>{seeding ? <div className="spinner"/> : '◈'} SEED DEMO</button>
+        <button className="btn btn-primary" onClick={() => setShowUpload(true)}>⬆ IMPORT PROJECT</button>
+        <button className="btn" onClick={() => setShowAddModal(true)}>+ ADD SERVICE</button>
+        {nodes.length > 0 && <button className="btn" onClick={() => { loadTopology(); loadServices(); loadHealth(); addToast('Refreshed','info'); }}>⟳</button>}
+      </div>
+
+      {/* ── BODY ── */}
+      <div style={{ flex:1, display:'flex', overflow:'hidden', minHeight:0 }}>
+
+        {/* LEFT: TOPOLOGY */}
+        <div style={{ flex:1, display:'flex', flexDirection:'column', borderRight:'1px solid #161616', minWidth:0 }}>
+          <div className="section-title">
+            <span>TOPOLOGY GRAPH</span>
+            <div style={{ display:'flex', alignItems:'center' }}>
+              {typeChips.map(c => (
+                <div key={c.type} className="stat-chip">
+                  <div className="chip-dot" style={{ background:c.color }} />
+                  <span style={{ color:'#555' }}>{typeCount[c.type]}</span>
+                  <span style={{ color:'#333' }}>{c.short}</span>
+                </div>
+              ))}
+              {edges.length > 0 && <div className="stat-chip"><span style={{ color:'#2a2a2a' }}>{edges.length} LINKS</span></div>}
+            </div>
+          </div>
+          <div style={{ flex:1, position:'relative', overflow:'hidden' }}>
+            {nodes.length === 0 ? (
+              <LandingScreen onLoadScenario={loadScenario} onShowUpload={() => setShowUpload(true)} loading={seeding} />
+            ) : (
+              <TopologyGraph nodes={nodes} links={edges} selectedNode={selectedNode} onSelectNode={handleSelectNode} analysisResult={analysisResult} isAnimating={isAnimating} onAnimationDone={() => setIsAnimating(false)} />
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT: INCIDENT PANEL */}
+        <div style={{ width:340, display:'flex', flexDirection:'column', flexShrink:0, overflow:'hidden' }}>
+          <div className="section-title"><span>INCIDENT ANALYSIS</span></div>
+          <div style={{ padding:'12px 14px', borderBottom:'1px solid #161616' }}>
+            <div style={{ marginBottom:10 }}>
+              <div className="label">Trigger Service</div>
+              <div style={{ position:'relative' }}>
+                <select className="select" value={triggerService} onChange={e => setTriggerService(e.target.value)}>
+                  <option value="">— select service —</option>
+                  {svcNames.map(s => <option key={s} value={s}>{s}</option>)}
+                </select>
+                <span style={{ position:'absolute', right:10, top:'50%', transform:'translateY(-50%)', color:'#444', pointerEvents:'none', fontSize:10 }}>▾</span>
+              </div>
+            </div>
+            <div style={{ marginBottom:12 }}>
+              <div className="label">Error Message</div>
+              <input className="input" value={errorMessage} onChange={e => setErrorMessage(e.target.value)} placeholder="e.g. connection timeout" onKeyDown={e => e.key === 'Enter' && runAnalysis()} />
+            </div>
+            <button className="btn btn-primary" style={{ width:'100%', justifyContent:'center', padding:'8px 0', fontSize:12 }} onClick={runAnalysis} disabled={analyzing || !triggerService}>
+              {analyzing ? <div className="spinner"/> : '▶'}  {analyzing ? 'ANALYZING…' : 'ANALYZE INCIDENT'}
+            </button>
+          </div>
+
+          <div style={{ flex:1, overflow:'auto' }}>
+            {causalChain.length > 0 && (
+              <>
+                <div className="section-title" style={{ position:'sticky', top:0, background:'#0d0d0d', zIndex:1 }}>
+                  <span>CAUSAL CHAIN</span>
+                  {analysisResult?.root_cause?.service && <span style={{ color:'#ff4444', fontSize:9 }}>→ {analysisResult.root_cause.service}</span>}
+                </div>
+                <div style={{ padding:'8px 12px' }}>
+                  {causalChain.map((item, i) => {
+                    const svc    = item.service_name || item.service;
+                    const status = (item.status || '').toLowerCase();
+                    const isRoot = status === 'root_cause' || item.is_root_cause;
+                    const conf   = item.confidence != null ? Math.round(item.confidence * 100) : null;
+                    const dotCol = isRoot ? '#ff4444' : status === 'degraded' || status === 'victim' ? '#ffaa00' : status === 'healthy' ? '#22c55e' : '#444';
+                    return (
+                      <div key={i} style={{ display:'flex', gap:0, marginBottom:4 }}>
+                        <div style={{ display:'flex', flexDirection:'column', alignItems:'center', width:22, marginRight:8, paddingTop:2 }}>
+                          <div style={{ width:8, height:8, background:isRoot ? '#ff4444' : 'transparent', border:`2px solid ${dotCol}`, flexShrink:0 }} />
+                          {i < causalChain.length - 1 && <div style={{ width:1, flex:1, background:'#1a1a1a', minHeight:12 }} />}
+                        </div>
+                        <div className={`chain-item${isRoot ? ' root-cause' : ''}`} style={{ flex:1, marginBottom:0 }}>
+                          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:4 }}>
+                            <span style={{ fontFamily:'JetBrains Mono', fontSize:11, fontWeight:600, color:isRoot ? '#ff4444' : '#e5e5e5' }}>{svc}</span>
+                            <div style={{ display:'flex', gap:6, alignItems:'center', flexShrink:0 }}>
+                              {conf != null && <span style={{ fontFamily:'JetBrains Mono', fontSize:10, color:'#333' }}>{conf}%</span>}
+                              <StatusBadge status={isRoot ? 'ROOT_CAUSE' : item.status} />
+                            </div>
+                          </div>
+                          {item.reasoning && <div style={{ fontFamily:'JetBrains Mono', fontSize:10, color:'#444', lineHeight:1.5 }}>{item.reasoning}</div>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            {Array.isArray(remSteps) && remSteps.length > 0 && (
+              <>
+                <div className="section-title" style={{ position:'sticky', top:0, background:'#0d0d0d', zIndex:1 }}><span>REMEDIATION</span></div>
+                <div style={{ padding:'8px 12px' }}>
+                  {remSteps.map((step, i) => (
+                    <div key={i} style={{ display:'flex', gap:10, marginBottom:5, padding:'8px 10px', background:'#111', border:'1px solid #1a1a1a' }}>
+                      <span style={{ fontFamily:'JetBrains Mono', fontSize:10, color:'#00d4aa', fontWeight:700, flexShrink:0 }}>{String(i+1).padStart(2,'0')}</span>
+                      <span style={{ fontFamily:'JetBrains Mono', fontSize:10, color:'#888', lineHeight:1.5 }}>{typeof step === 'string' ? step : (step.step || step.action || JSON.stringify(step))}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {incidents.length > 0 && causalChain.length === 0 && (
+              <>
+                <div className="section-title"><span>RECENT INCIDENTS</span></div>
+                <div style={{ padding:'8px 12px' }}>
+                  {incidents.slice(0, 5).map((inc, i) => (
+                    <div key={i} style={{ padding:'8px 10px', background:'#111', border:'1px solid #1a1a1a', marginBottom:4 }}>
+                      <div style={{ display:'flex', justifyContent:'space-between' }}>
+                        <span style={{ fontFamily:'JetBrains Mono', fontSize:11, color:'#e5e5e5' }}>{inc.trigger_service || 'Unknown'}</span>
+                        <StatusBadge status={inc.status || 'open'} />
+                      </div>
+                      {inc.error_message && <div style={{ fontFamily:'JetBrains Mono', fontSize:10, color:'#333', marginTop:3 }}>{inc.error_message}</div>}
+                      {inc.summary && <div style={{ fontFamily:'JetBrains Mono', fontSize:9, color:'#2a2a2a', marginTop:4, lineHeight:1.4 }}>{inc.summary.substring(0, 90)}…</div>}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {causalChain.length === 0 && !analyzing && (
+              <div style={{ padding:'20px 14px', textAlign:'center' }}>
+                <div style={{ fontFamily:'JetBrains Mono', fontSize:10, color:'#1e1e1e', lineHeight:2.5 }}>SELECT A SERVICE<br/>ENTER AN ERROR MESSAGE<br/>PRESS ANALYZE</div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ── BOTTOM ── */}
+      <div style={{ height:168, borderTop:'1px solid #161616', display:'flex', flexShrink:0, overflow:'hidden' }}>
+
+        {/* Service detail */}
+        <div style={{ width:'50%', borderRight:'1px solid #161616', overflow:'auto' }}>
+          <div className="section-title"><span>SERVICE DETAIL</span></div>
+          {selectedNode ? (
+            <div style={{ padding:'8px 14px' }}>
+              <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:8, borderBottom:'1px solid #141414', paddingBottom:8 }}>
+                <span style={{ fontFamily:'JetBrains Mono', fontSize:12, fontWeight:700 }}>{selectedNode.name}</span>
+                <span style={{ fontFamily:'JetBrains Mono', fontSize:9, color:'#333', textTransform:'uppercase', letterSpacing:'0.08em' }}>{selectedNode.service_type}</span>
+                <StatusBadge status={selectedNode.status || 'unknown'} />
+              </div>
+              <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0 20px', marginBottom:8 }}>
+                <MetricRow label="CPU"        value={selectedMeta.cpu_usage}   unit="%" />
+                <MetricRow label="Memory"     value={selectedMeta.memory_usage} unit="%" />
+                <MetricRow label="Error Rate" value={selectedMeta.error_rate}   unit="%" color="#ff4444" />
+                <MetricRow label="Latency"    value={selectedMeta.latency_ms}   unit="ms" max={5000} color="#ffaa00" />
+              </div>
+              <div style={{ display:'flex', gap:20 }}>
+                {dependsOn.length > 0 && (
+                  <div>
+                    <div style={{ fontFamily:'JetBrains Mono', fontSize:9, color:'#2a2a2a', letterSpacing:'0.08em', textTransform:'uppercase', marginBottom:4 }}>Depends On</div>
+                    {dependsOn.map((e,i) => (
+                      <div key={i} style={{ display:'flex', alignItems:'center', gap:6, marginBottom:3 }}>
+                        <div style={{ width:16, height:2, background:getProtoColor(e.protocol), borderRadius:1 }} />
+                        <span style={{ fontFamily:'JetBrains Mono', fontSize:9, color:'#555' }}>{e.target || e.to_service}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {usedBy.length > 0 && (
+                  <div>
+                    <div style={{ fontFamily:'JetBrains Mono', fontSize:9, color:'#2a2a2a', letterSpacing:'0.08em', textTransform:'uppercase', marginBottom:4 }}>Used By</div>
+                    {usedBy.map((e,i) => (
+                      <div key={i} style={{ fontFamily:'JetBrains Mono', fontSize:9, color:'#555', marginBottom:3 }}>{e.source || e.from_service}</div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <ArchSummary nodes={nodes} edges={edges} />
+          )}
+        </div>
+
+        {/* Logs */}
+        <div style={{ flex:1, overflow:'auto' }}>
+          <div className="section-title">
+            <span>LOGS</span>
+            {selectedNode && <span style={{ color:'#222', fontSize:9 }}>{selectedNode.name}</span>}
+          </div>
+          <div style={{ padding:'4px 14px' }}>
+            {logs.length === 0 ? (
+              <div style={{ fontFamily:'JetBrains Mono', fontSize:10, color:'#1e1e1e', padding:'10px 0' }}>
+                {selectedNode ? 'NO LOGS AVAILABLE' : 'SELECT A SERVICE TO VIEW LOGS'}
+              </div>
+            ) : logs.map((line, i) => {
+              const str = typeof line === 'string' ? line : JSON.stringify(line);
+              const lv  = str.includes('ERROR') ? 'ERROR' : str.includes('WARN') ? 'WARN' : str.includes('DEBUG') ? 'DEBUG' : 'INFO';
+              return <div key={i} className={`log-line log-${lv}`}>{str}</div>;
+            })}
+          </div>
+        </div>
+      </div>
+
+      {showAddModal && <AddServiceModal onClose={() => setShowAddModal(false)} onAdd={handleAddService} />}
+      {showUpload   && <UploadModal onClose={() => setShowUpload(false)} onUpload={ingestCodebase} ingesting={ingesting} />}
+      <ToastContainer toasts={toasts} />
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
